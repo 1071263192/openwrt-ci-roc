@@ -337,3 +337,74 @@ fi
 
 ./scripts/feeds update -i -a
 ./scripts/feeds install -a
+###############################################################################
+### Swaiot CPE-S10-SKY / M01MX (IPQ8071A, 512MB, QWRT-style tuning)
+###############################################################################
+
+# 1) Restore LAN default IP to 192.168.1.1 (matches 39 Wrt + Webfailsafe)
+sed -i 's/192.168.2.1/192.168.1.1/g' package/base-files/files/bin/config_generate
+sed -i 's/192.168.2.1/192.168.1.1/g' package/base-files/files/lib/functions/uci-defaults.sh 2>/dev/null || true
+
+# 2) Inject Swaiot M01MX board support (DTS + BDF + caldata/MAC + image profile)
+if [ ! -f target/linux/qualcommax/dts/ipq8071-m01mx.dts ]; then
+  M01MX_PATCH_URL='https://raw.githubusercontent.com/ghoker143/swaiot-5g-cpe/main/swaiot-patches/0001-qualcommax-add-Swaiot-M01MX-CPE-IPQ8071A.patch'
+  curl -fsSL --retry 3 "$M01MX_PATCH_URL" -o /tmp/swaiot_m01mx.patch
+  if ! git apply --whitespace=nowarn /tmp/swaiot_m01mx.patch; then
+    echo 'M01MX patch failed to apply cleanly; abort to avoid a firmware without board support' >&2
+    exit 1
+  fi
+  ./scripts/feeds update -i -a
+  ./scripts/feeds install -a
+fi
+
+# 3) Append M01MX device + 5G modem + low-memory config into the device config
+if [ -n "${DEVICE_CONFIG_FILE:-}" ] && [ -f "$DEVICE_CONFIG_FILE" ]; then
+  cat >> "$DEVICE_CONFIG_FILE" << 'M01MX_CFG_EOF'
+
+CONFIG_TARGET_DEVICE_qualcommax_ipq807x_DEVICE_swaiot_m01mx=y
+CONFIG_PACKAGE_kmod-mhi-bus=y
+CONFIG_PACKAGE_kmod-mhi-pci-generic=y
+CONFIG_PACKAGE_kmod-mhi-net=y
+CONFIG_PACKAGE_kmod-mhi-wwan-ctrl=y
+CONFIG_PACKAGE_kmod-wwan=y
+CONFIG_PACKAGE_modemmanager=y
+CONFIG_PACKAGE_luci-proto-modemmanager=y
+CONFIG_PACKAGE_quectel-qmi-proxy=y
+CONFIG_PACKAGE_ipq-wifi-swaiot_m01mx=y
+M01MX_CFG_EOF
+fi
+
+# 4) QWRT-style first-boot tuning for 512MB RAM (zram RAM/2048 lzo/4, low watermark, ART backup)
+mkdir -p files/etc/uci-defaults
+cat > files/etc/uci-defaults/99-swaiot-local.sh << 'LOCAL_EOF'
+#!/bin/sh
+# Swaiot M01MX (512MB RAM) QWRT-style low-memory tuning, runs once on first boot
+[ -e /etc/config/zram ] || exit 0
+
+uci -q batch << 'EOU'
+set zram.@zram[0].comp_algo='lzo'
+set zram.@zram[0].disk_size='262144'
+set zram.@zram[0].max_comp_streams='4'
+set zram.@zram[0].swap_priority='100'
+set zram.@zram[0].zram_enable='1'
+commit zram
+EOU
+
+# Keep a copy of ART (Wi-Fi calibration + MAC) in overlay for safekeeping
+mkdir -p /etc/caldata_backup
+for m in /dev/mtd*; do
+  name=$(cat "/sys/class/mtd/$(basename "$m")/name" 2>/dev/null || true)
+  [ "$name" = '0:ART' ] || [ "$name" = '0:art' ] || continue
+  dd if="$m" of=/etc/caldata_backup/ART.bin bs=64k count=1 2>/dev/null || true
+  break
+done
+
+# Low-memory watermark
+sysctl -w vm.swappiness=60 >/dev/null 2>&1 || true
+sysctl -w vm.min_free_kbytes=16384 >/dev/null 2>&1 || true
+echo 'vm.swappiness=60' >> /etc/sysctl.conf
+echo 'vm.min_free_kbytes=16384' >> /etc/sysctl.conf
+rm -f /etc/uci-defaults/99-swaiot-local.sh
+exit 0
+LOCAL_EOF
+chmod +x files/etc/uci-defaults/99-swaiot-local.sh
