@@ -337,6 +337,7 @@ fi
 
 ./scripts/feeds update -i -a
 ./scripts/feeds install -a
+
 ###############################################################################
 ### Swaiot CPE-S10-SKY / M01MX (IPQ8071A, 512MB, QWRT-style tuning)
 ###############################################################################
@@ -347,7 +348,7 @@ sed -i 's/192.168.2.1/192.168.1.1/g' package/base-files/files/lib/functions/uci-
 
 # 2) Inject Swaiot M01MX board support (DTS + BDF + caldata/MAC + image profile)
 if [ ! -f target/linux/qualcommax/dts/ipq8071-m01mx.dts ]; then
-  M01MX_PATCH_URL='https://raw.githubusercontent.com/ghoker143/swaiot-5g-cpe/main/swaiot-patches/0001-qualcommax-add-Swaiot-M01MX-CPE-IPQ8071A.patch'
+  M01MX_PATCH_URL='https://raw.githubusercontent.com/1071263192/openwrt-ci-roc/master/patches/m01mx_libwrt_25.12_nss.patch'
   curl -fsSL --retry 3 "$M01MX_PATCH_URL" -o /tmp/swaiot_m01mx.patch
   if ! git apply --whitespace=nowarn /tmp/swaiot_m01mx.patch; then
     echo 'M01MX patch failed to apply cleanly; abort to avoid a firmware without board support' >&2
