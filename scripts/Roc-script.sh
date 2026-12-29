@@ -354,6 +354,11 @@ if [ ! -f target/linux/qualcommax/dts/ipq8071-m01mx.dts ]; then
     echo 'M01MX patch failed to apply cleanly; abort to avoid a firmware without board support' >&2
     exit 1
   fi
+  # DTS must be under files/arch/arm64/boot/dts/qcom so the kernel build copies it into build_dir
+  if [ -f target/linux/qualcommax/dts/ipq8071-m01mx.dts ]; then
+    mkdir -p target/linux/qualcommax/files/arch/arm64/boot/dts/qcom
+    mv target/linux/qualcommax/dts/ipq8071-m01mx.dts target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8071-m01mx.dts
+  fi
   ./scripts/feeds update -i -a
   ./scripts/feeds install -a
 fi
